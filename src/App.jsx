@@ -584,6 +584,7 @@ export default function App() {
                 <input required placeholder="State Name" value={mapForm.state_name} onChange={(e) => setMapForm({ ...mapForm, state_name: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
                 <input type="number" placeholder="Size (MB)" value={mapForm.pack_size_mb} onChange={(e) => setMapForm({ ...mapForm, pack_size_mb: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               </div>
+              <input placeholder="Full State Map PDF / Map Image URL (GitHub Raw / Cloudinary)" value={mapForm.map_pack_url} onChange={(e) => setMapForm({ ...mapForm, map_pack_url: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <input placeholder="Highways (comma separated)" value={mapForm.highways} onChange={(e) => setMapForm({ ...mapForm, highways: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <input placeholder="Cities (comma separated)" value={mapForm.cities} onChange={(e) => setMapForm({ ...mapForm, cities: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <button type="submit" className="px-4 py-2 rounded-xl bg-white text-black text-xs font-black">Publish Map Pack Live</button>
