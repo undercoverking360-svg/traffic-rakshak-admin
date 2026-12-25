@@ -58,3 +58,10 @@ jobs:
           name: traffic-rakshak-admin-debug-apk
           path: traffic-rakshak-admin-debug.apk
           retention-days: 30
+
+      - name: Publish Direct Admin APK GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes || true
+          gh release create latest traffic-rakshak-admin-debug.apk --title "Traffic Rakshak Admin Latest APK" --notes "Dedicated Traffic Rakshak Admin Controller APK with Real Supabase Auth & Live Cloud Sync"
