@@ -1,0 +1,9 @@
+{
+  "appId": "in.trafficrakshak.admin",
+  "appName": "Traffic Rakshak Admin",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
