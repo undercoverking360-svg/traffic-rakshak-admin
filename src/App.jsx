@@ -4,6 +4,7 @@ import {
   Plus, RefreshCw, LogOut, Copy, Check, AlertTriangle, Sparkles, Lock, Upload, Link2, Image as ImageIcon
 } from 'lucide-react';
 import { supabase } from './supabase.js';
+import { requestDriveToken, uploadFileToDrive } from './googleDrive.js';
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -20,6 +21,14 @@ export default function App() {
   const [uploadingKey, setUploadingKey] = useState('');
   const [quickLink, setQuickLink] = useState('');
   const [copiedQuick, setCopiedQuick] = useState(false);
+
+  // Google Drive Direct Upload State (15 GB Free)
+  const [driveClientId, setDriveClientId] = useState(
+    () => localStorage.getItem('tr_gdrive_client_id') || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+  );
+  const [driveToken, setDriveToken] = useState(() => sessionStorage.getItem('tr_gdrive_token') || '');
+  const [storageProvider, setStorageProvider] = useState('drive'); // 'drive' | 'supabase'
+  const [showDriveConfig, setShowDriveConfig] = useState(false);
 
   // Live Supabase tables
   const [videos, setVideos] = useState([]);
@@ -42,10 +51,39 @@ export default function App() {
     setTimeout(() => setToast(''), 3200);
   };
 
+  const handleConnectDrive = async () => {
+    try {
+      localStorage.setItem('tr_gdrive_client_id', driveClientId.trim());
+      const token = await requestDriveToken(driveClientId);
+      setDriveToken(token);
+      sessionStorage.setItem('tr_gdrive_token', token);
+      setStorageProvider('drive');
+      setShowDriveConfig(false);
+      notify('Google Drive Connected (15 GB Direct Upload Ready)! ✅');
+    } catch (err) {
+      notify(`Drive Connect: ${err?.message || 'Check Google Client ID'}`);
+    }
+  };
+
   const uploadToStorage = async (file, folder, key, onUrl) => {
     if (!file) return;
     setUploadingKey(key);
     try {
+      // Prefer Google Drive when selected and connected (or prompt if Drive selected without token)
+      if (storageProvider === 'drive') {
+        if (!driveToken) {
+          setShowDriveConfig(true);
+          notify('Pehle apna Google Client ID se Google Drive Connect karein!');
+          return;
+        }
+        const kind = folder.includes('thumb') || folder.includes('sym') || file.type.startsWith('image/') ? 'image' : 'file';
+        const res = await uploadFileToDrive(file, driveToken, kind);
+        onUrl?.(res.url);
+        setQuickLink(res.url);
+        notify('Uploaded to Google Drive! Public link auto-filled ✅');
+        return;
+      }
+
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const filePath = `${folder}/${Date.now()}-${safeName}`;
       const { error } = await supabase.storage
@@ -57,10 +95,16 @@ export default function App() {
       if (url) {
         onUrl?.(url);
         setQuickLink(url);
-        notify('Uploaded! Public link ready & auto-filled ✅');
+        notify('Uploaded to Supabase Storage! Public link auto-filled ✅');
       }
     } catch (err) {
-      notify(`Upload error: ${err?.message || 'Run Storage SQL in Supabase first'}`);
+      if (String(err?.message).includes('401')) {
+        setDriveToken('');
+        sessionStorage.removeItem('tr_gdrive_token');
+        notify('Google Drive token expired — tap Connect Google Drive again.');
+      } else {
+        notify(`Upload error: ${err?.message || 'Upload failed'}`);
+      }
     } finally {
       setUploadingKey('');
     }
@@ -314,43 +358,113 @@ export default function App() {
         ))}
       </div>
 
-      {/* Quick Upload -> Copy Link Bar */}
-      <div className="max-w-6xl w-full mx-auto px-4 pt-3">
-        <div className="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <Link2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-white">Direct File Upload → Public Link Generator</p>
-              <p className="text-[10px] text-zinc-400 truncate">
-                {quickLink || 'Upload Video / Image / PDF / Map file & copy link instantly'}
-              </p>
+      {/* Quick Upload -> Copy Link Bar + Google Drive Connect */}
+      <div className="max-w-6xl w-full mx-auto px-4 pt-3 space-y-2.5">
+        <div className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className={`px-2.5 py-1 rounded-lg text-[11px] font-black ${
+                storageProvider === 'drive'
+                  ? driveToken ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  : 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
+              }`}>
+                {storageProvider === 'drive'
+                  ? driveToken ? '● Google Drive Connected (15 GB Free)' : '○ Google Drive (Not Connected)'
+                  : '● Supabase Storage (1 GB)'}
+              </span>
+              <select
+                value={storageProvider}
+                onChange={(e) => setStorageProvider(e.target.value)}
+                className="px-2.5 py-1 rounded-lg bg-black border border-zinc-700 text-[11px] font-bold"
+              >
+                <option value="drive">Google Drive (15 GB)</option>
+                <option value="supabase">Supabase Bucket (1 GB)</option>
+              </select>
             </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <label className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black cursor-pointer flex items-center gap-1.5">
-              <Upload className="w-3.5 h-3.5" />
-              {uploadingKey === 'quick' ? 'Uploading...' : 'Upload Any File'}
-              <input
-                type="file"
-                accept="video/*,image/*,.pdf"
-                onChange={(e) => uploadToStorage(e.target.files?.[0], 'uploads', 'quick')}
-                className="hidden"
-              />
-            </label>
-            {quickLink && (
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(quickLink);
-                  setCopiedQuick(true);
-                  setTimeout(() => setCopiedQuick(false), 1800);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-black flex items-center gap-1"
+                onClick={() => setShowDriveConfig((s) => !s)}
+                className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-black hover:bg-zinc-200"
               >
-                {copiedQuick ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedQuick ? 'Copied' : 'Copy Link'}
+                {driveToken ? 'Drive Settings' : 'Connect Google Drive'}
               </button>
-            )}
+            </div>
+          </div>
+
+          {showDriveConfig && (
+            <div className="p-3 rounded-xl bg-black border border-zinc-800 space-y-2.5">
+              <p className="text-[11px] text-zinc-400">
+                Google Cloud Console → OAuth 2.0 Web Client ID daalein (Authorized JS Origin: <code className="text-zinc-200">{window.location.origin}</code>, Scope: <code className="text-zinc-200">drive.file</code>).
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  placeholder="xxxxxx.apps.googleusercontent.com"
+                  value={driveClientId}
+                  onChange={(e) => setDriveClientId(e.target.value)}
+                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl text-xs bg-zinc-900 border border-zinc-700 text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleConnectDrive}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 text-black text-xs font-black"
+                >
+                  Authorize Drive
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1 border-t border-zinc-800">
+                <input
+                  type="text"
+                  placeholder="Optional: Paste OAuth Access Token directly (for Android WebView)"
+                  value={driveToken}
+                  onChange={(e) => {
+                    setDriveToken(e.target.value);
+                    sessionStorage.setItem('tr_gdrive_token', e.target.value);
+                  }}
+                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl text-[11px] bg-zinc-900 border border-zinc-700 text-zinc-300"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-zinc-800">
+            <div className="flex items-center gap-2 min-w-0">
+              <Link2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white">Direct File Upload → Public Link Generator</p>
+                <p className="text-[10px] text-zinc-400 truncate">
+                  {quickLink || 'Upload Video / Image / PDF / Map file & copy link instantly'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black cursor-pointer flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingKey === 'quick' ? 'Uploading...' : 'Upload Any File'}
+                <input
+                  type="file"
+                  accept="video/*,image/*,.pdf"
+                  onChange={(e) => uploadToStorage(e.target.files?.[0], 'uploads', 'quick')}
+                  className="hidden"
+                />
+              </label>
+              {quickLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(quickLink);
+                    setCopiedQuick(true);
+                    setTimeout(() => setCopiedQuick(false), 1800);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-black flex items-center gap-1"
+                >
+                  {copiedQuick ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedQuick ? 'Copied' : 'Copy Link'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
