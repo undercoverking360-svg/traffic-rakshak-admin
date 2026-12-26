@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { supabase } from './supabase.js';
 import { requestDriveToken, uploadFileToDrive } from './googleDrive.js';
+import OtaUpdateBanner, { CURRENT_VERSION_NAME } from './OtaUpdateBanner.jsx';
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -21,6 +22,7 @@ export default function App() {
   const [uploadingKey, setUploadingKey] = useState('');
   const [quickLink, setQuickLink] = useState('');
   const [copiedQuick, setCopiedQuick] = useState(false);
+  const [otaTrigger, setOtaTrigger] = useState(0);
 
   // Google Drive Direct Upload State (15 GB Free)
   const [driveClientId, setDriveClientId] = useState(
@@ -325,6 +327,13 @@ export default function App() {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setOtaTrigger((n) => n + 1)}
+            className="px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-[11px] font-bold text-emerald-400"
+            title="Check App Update"
+          >
+            v{CURRENT_VERSION_NAME}
+          </button>
           <button
             onClick={loadAllTables}
             className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800"
@@ -878,6 +887,13 @@ export default function App() {
           {toast}
         </div>
       )}
+
+      <OtaUpdateBanner
+        repoSlug="undercoverking360-svg/traffic-rakshak-admin"
+        appTitle="Traffic Rakshak Admin"
+        manualTrigger={otaTrigger}
+        onUpToDate={notify}
+      />
     </div>
   );
 }

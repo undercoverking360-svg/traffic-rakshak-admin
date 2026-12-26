@@ -7,8 +7,8 @@ android {
         applicationId "in.trafficrakshak.admin"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode((System.getenv("APP_VERSION_CODE") ?: "10").toInteger())
+        versionName(System.getenv("APP_VERSION_NAME") ?: "1.0.10")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +16,31 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        persistent {
+            def ks = file("traffic-rakshak.p12")
+            if (ks.exists()) {
+                storeFile ks
+                storeType "PKCS12"
+                storePassword System.getenv("ANDROID_KEYSTORE_PASS") ?: "TrafficRakshak@2026"
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "trafficrakshak"
+                keyPassword System.getenv("ANDROID_KEY_PASS") ?: "TrafficRakshak@2026"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (file("traffic-rakshak.p12").exists()) {
+                signingConfig signingConfigs.persistent
+            }
+        }
         release {
+            if (file("traffic-rakshak.p12").exists()) {
+                signingConfig signingConfigs.persistent
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
