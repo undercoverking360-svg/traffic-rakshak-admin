@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   ShieldCheck, Video, BookOpen, Bell, Map, Shield, MessageSquare, Trash2,
-  Plus, RefreshCw, LogOut, Copy, Check, AlertTriangle, Sparkles, Lock
+  Plus, RefreshCw, LogOut, Copy, Check, AlertTriangle, Sparkles, Lock, Upload, Link2, Image as ImageIcon
 } from 'lucide-react';
 import { supabase } from './supabase.js';
 
@@ -17,6 +17,9 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [copiedSql, setCopiedSql] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
+  const [uploadingKey, setUploadingKey] = useState('');
+  const [quickLink, setQuickLink] = useState('');
+  const [copiedQuick, setCopiedQuick] = useState(false);
 
   // Live Supabase tables
   const [videos, setVideos] = useState([]);
@@ -30,13 +33,37 @@ export default function App() {
   // Forms
   const [vidForm, setVidForm] = useState({ title: '', category: 'Latest Updates', duration: '05:00', author: 'Traffic Rakshak', video_url: '', thumbnail_url: '', description: '', is_3d: true, is_featured: true });
   const [pdfForm, setPdfForm] = useState({ title: '', subtitle: '', category: 'Official Guide', author: 'Traffic Rakshak', pdf_url: '', cover_color: 'from-zinc-800 to-black', chapter_title: '', chapter_content: '' });
-  const [notForm, setNotForm] = useState({ notice_type: 'case-study', state: 'All India', location: '', severity: 'High', title: '', summary: '', safety_lesson: '', animation_type: 'fog-collision', video_url: '' });
+  const [notForm, setNotForm] = useState({ notice_type: 'case-study', state: 'All India', location: '', severity: 'High', title: '', summary: '', safety_lesson: '', animation_type: 'fog-collision', image_url: '', video_url: '' });
   const [symForm, setSymForm] = useState({ code: '', category: 'Mandatory', name_en: '', name_hi: '', image_url: '', rule_description: '' });
   const [mapForm, setMapForm] = useState({ state_code: '', state_name: '', pack_size_mb: 30, map_pack_url: '', highways: '', cities: '' });
 
   const notify = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3200);
+  };
+
+  const uploadToStorage = async (file, folder, key, onUrl) => {
+    if (!file) return;
+    setUploadingKey(key);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const filePath = `${folder}/${Date.now()}-${safeName}`;
+      const { error } = await supabase.storage
+        .from('traffic-media')
+        .upload(filePath, file, { upsert: true });
+      if (error) throw error;
+      const { data } = supabase.storage.from('traffic-media').getPublicUrl(filePath);
+      const url = data?.publicUrl;
+      if (url) {
+        onUrl?.(url);
+        setQuickLink(url);
+        notify('Uploaded! Public link ready & auto-filled ✅');
+      }
+    } catch (err) {
+      notify(`Upload error: ${err?.message || 'Run Storage SQL in Supabase first'}`);
+    } finally {
+      setUploadingKey('');
+    }
   };
 
   const checkAdminRole = useCallback(async (user) => {
@@ -287,6 +314,47 @@ export default function App() {
         ))}
       </div>
 
+      {/* Quick Upload -> Copy Link Bar */}
+      <div className="max-w-6xl w-full mx-auto px-4 pt-3">
+        <div className="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white">Direct File Upload → Public Link Generator</p>
+              <p className="text-[10px] text-zinc-400 truncate">
+                {quickLink || 'Upload Video / Image / PDF / Map file & copy link instantly'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <label className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black cursor-pointer flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5" />
+              {uploadingKey === 'quick' ? 'Uploading...' : 'Upload Any File'}
+              <input
+                type="file"
+                accept="video/*,image/*,.pdf"
+                onChange={(e) => uploadToStorage(e.target.files?.[0], 'uploads', 'quick')}
+                className="hidden"
+              />
+            </label>
+            {quickLink && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(quickLink);
+                  setCopiedQuick(true);
+                  setTimeout(() => setCopiedQuick(false), 1800);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-black flex items-center gap-1"
+              >
+                {copiedQuick ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedQuick ? 'Copied' : 'Copy Link'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Tabs */}
       <div className="max-w-6xl w-full mx-auto px-4 pt-4">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-2">
@@ -339,8 +407,20 @@ export default function App() {
                   <option>Emergency</option>
                   <option>Rules & Law</option>
                 </select>
-                <input required placeholder="Video URL (.mp4 / Cloudinary / YT embed)" value={vidForm.video_url} onChange={(e) => setVidForm({ ...vidForm, video_url: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
-                <input placeholder="Thumbnail Image URL" value={vidForm.thumbnail_url} onChange={(e) => setVidForm({ ...vidForm, thumbnail_url: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                <div className="flex gap-2">
+                  <input required placeholder="Video URL (.mp4 / GitHub / Cloudinary / YT)" value={vidForm.video_url} onChange={(e) => setVidForm({ ...vidForm, video_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                  <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                    <Upload className="w-3.5 h-3.5" /> {uploadingKey === 'vid' ? '...' : 'Upload'}
+                    <input type="file" accept="video/*" onChange={(e) => uploadToStorage(e.target.files?.[0], 'videos', 'vid', (url) => setVidForm((f) => ({ ...f, video_url: url })))} className="hidden" />
+                  </label>
+                </div>
+                <div className="flex gap-2">
+                  <input placeholder="Thumbnail Image URL (GitHub / Cloudinary)" value={vidForm.thumbnail_url} onChange={(e) => setVidForm({ ...vidForm, thumbnail_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                  <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                    <ImageIcon className="w-3.5 h-3.5" /> {uploadingKey === 'thumb' ? '...' : 'Image'}
+                    <input type="file" accept="image/*" onChange={(e) => uploadToStorage(e.target.files?.[0], 'thumbnails', 'thumb', (url) => setVidForm((f) => ({ ...f, thumbnail_url: url })))} className="hidden" />
+                  </label>
+                </div>
               </div>
               <textarea rows={2} placeholder="Description" value={vidForm.description} onChange={(e) => setVidForm({ ...vidForm, description: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -407,7 +487,13 @@ export default function App() {
               <h2 className="font-bold text-sm">Publish Live PDF Book</h2>
               <div className="grid sm:grid-cols-2 gap-3">
                 <input required placeholder="Book Title" value={pdfForm.title} onChange={(e) => setPdfForm({ ...pdfForm, title: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
-                <input placeholder="PDF Raw URL (GitHub / Cloudinary)" value={pdfForm.pdf_url} onChange={(e) => setPdfForm({ ...pdfForm, pdf_url: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                <div className="flex gap-2">
+                  <input placeholder="PDF Raw URL (GitHub / Cloudinary)" value={pdfForm.pdf_url} onChange={(e) => setPdfForm({ ...pdfForm, pdf_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                  <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                    <Upload className="w-3.5 h-3.5" /> {uploadingKey === 'pdf' ? '...' : 'PDF'}
+                    <input type="file" accept="application/pdf,.pdf" onChange={(e) => uploadToStorage(e.target.files?.[0], 'pdfs', 'pdf', (url) => setPdfForm((f) => ({ ...f, pdf_url: url })))} className="hidden" />
+                  </label>
+                </div>
                 <input placeholder="Subtitle" value={pdfForm.subtitle} onChange={(e) => setPdfForm({ ...pdfForm, subtitle: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
                 <input placeholder="Chapter 1 Heading" value={pdfForm.chapter_title} onChange={(e) => setPdfForm({ ...pdfForm, chapter_title: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               </div>
@@ -445,12 +531,12 @@ export default function App() {
                 const { data, error } = await supabase.from('notices').insert(notForm).select().single();
                 if (error) return notify(`Error: ${error.message}`);
                 setNotices((prev) => [data, ...prev]);
-                setNotForm({ notice_type: 'case-study', state: 'All India', location: '', severity: 'High', title: '', summary: '', safety_lesson: '', animation_type: 'fog-collision', video_url: '' });
+                setNotForm({ notice_type: 'case-study', state: 'All India', location: '', severity: 'High', title: '', summary: '', safety_lesson: '', animation_type: 'fog-collision', image_url: '', video_url: '' });
                 notify('Notice published LIVE! ✅');
               }}
               className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"
             >
-              <h2 className="font-bold text-sm">Publish Notice / Accident Case Study</h2>
+              <h2 className="font-bold text-sm">Publish Notice / Accident Case Study (Image + Video Upload)</h2>
               <div className="grid sm:grid-cols-2 gap-3">
                 <input required placeholder="Title" value={notForm.title} onChange={(e) => setNotForm({ ...notForm, title: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
                 <input placeholder="State (e.g. Uttar Pradesh)" value={notForm.state} onChange={(e) => setNotForm({ ...notForm, state: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
@@ -466,6 +552,20 @@ export default function App() {
                   <option value="intersection-t">Red Light Intersection</option>
                   <option value="helmet-shield">Helmet Safety</option>
                 </select>
+                <div className="flex gap-2">
+                  <input placeholder="Notice Image URL (GitHub / Cloudinary)" value={notForm.image_url} onChange={(e) => setNotForm({ ...notForm, image_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                  <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                    <ImageIcon className="w-3.5 h-3.5" /> {uploadingKey === 'notImg' ? '...' : 'Image'}
+                    <input type="file" accept="image/*" onChange={(e) => uploadToStorage(e.target.files?.[0], 'notices', 'notImg', (url) => setNotForm((f) => ({ ...f, image_url: url })))} className="hidden" />
+                  </label>
+                </div>
+                <div className="flex gap-2">
+                  <input placeholder="Notice Video URL (.mp4 / GitHub / YT)" value={notForm.video_url} onChange={(e) => setNotForm({ ...notForm, video_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                  <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                    <Video className="w-3.5 h-3.5" /> {uploadingKey === 'notVid' ? '...' : 'Video'}
+                    <input type="file" accept="video/*" onChange={(e) => uploadToStorage(e.target.files?.[0], 'notices', 'notVid', (url) => setNotForm((f) => ({ ...f, video_url: url })))} className="hidden" />
+                  </label>
+                </div>
               </div>
               <textarea required rows={2} placeholder="Case study summary..." value={notForm.summary} onChange={(e) => setNotForm({ ...notForm, summary: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <input placeholder="Safety Lesson" value={notForm.safety_lesson} onChange={(e) => setNotForm({ ...notForm, safety_lesson: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
@@ -518,7 +618,13 @@ export default function App() {
                 <input required placeholder="English Name" value={symForm.name_en} onChange={(e) => setSymForm({ ...symForm, name_en: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
                 <input required placeholder="Hindi Name (हिंदी)" value={symForm.name_hi} onChange={(e) => setSymForm({ ...symForm, name_hi: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               </div>
-              <input placeholder="Custom Image URL (optional)" value={symForm.image_url} onChange={(e) => setSymForm({ ...symForm, image_url: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+              <div className="flex gap-2">
+                <input placeholder="Custom Image URL (optional)" value={symForm.image_url} onChange={(e) => setSymForm({ ...symForm, image_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                  <ImageIcon className="w-3.5 h-3.5" /> {uploadingKey === 'sym' ? '...' : 'Image'}
+                  <input type="file" accept="image/*" onChange={(e) => uploadToStorage(e.target.files?.[0], 'symbols', 'sym', (url) => setSymForm((f) => ({ ...f, image_url: url })))} className="hidden" />
+                </label>
+              </div>
               <textarea required rows={2} placeholder="Rule explanation..." value={symForm.rule_description} onChange={(e) => setSymForm({ ...symForm, rule_description: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <button type="submit" className="px-4 py-2 rounded-xl bg-white text-black text-xs font-black">Add Symbol Live</button>
             </form>
@@ -571,7 +677,13 @@ export default function App() {
                 <input required placeholder="State Name" value={mapForm.state_name} onChange={(e) => setMapForm({ ...mapForm, state_name: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
                 <input type="number" placeholder="Size (MB)" value={mapForm.pack_size_mb} onChange={(e) => setMapForm({ ...mapForm, pack_size_mb: e.target.value })} className="px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               </div>
-              <input placeholder="Full State Map PDF / Map Image URL (GitHub Raw / Cloudinary)" value={mapForm.map_pack_url} onChange={(e) => setMapForm({ ...mapForm, map_pack_url: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+              <div className="flex gap-2">
+                <input placeholder="Full State Map PDF / Map Image URL (GitHub Raw / Cloudinary)" value={mapForm.map_pack_url} onChange={(e) => setMapForm({ ...mapForm, map_pack_url: e.target.value })} className="flex-1 px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
+                <label className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0">
+                  <Upload className="w-3.5 h-3.5" /> {uploadingKey === 'map' ? '...' : 'Map PDF'}
+                  <input type="file" accept="application/pdf,.pdf,image/*" onChange={(e) => uploadToStorage(e.target.files?.[0], 'maps', 'map', (url) => setMapForm((f) => ({ ...f, map_pack_url: url })))} className="hidden" />
+                </label>
+              </div>
               <input placeholder="Highways (comma separated)" value={mapForm.highways} onChange={(e) => setMapForm({ ...mapForm, highways: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <input placeholder="Cities (comma separated)" value={mapForm.cities} onChange={(e) => setMapForm({ ...mapForm, cities: e.target.value })} className="w-full px-3 py-2 rounded-xl text-sm bg-black border border-zinc-800" />
               <button type="submit" className="px-4 py-2 rounded-xl bg-white text-black text-xs font-black">Publish Map Pack Live</button>
