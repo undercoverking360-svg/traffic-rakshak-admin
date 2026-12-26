@@ -8,7 +8,6 @@ import { supabase } from './supabase.js';
 export default function App() {
   const [session, setSession] = useState(null);
   const [role, setRole] = useState('checking'); // 'checking' | 'admin' | 'user'
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [email, setEmail] = useState('admin@traffic.in');
   const [password, setPassword] = useState('');
   const [authErr, setAuthErr] = useState('');
@@ -103,24 +102,28 @@ export default function App() {
     setAuthErr('');
     setAuthBusy(true);
     try {
-      if (authMode === 'signup') {
-        const { error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { data: { full_name: 'Traffic Rakshak Admin' } },
-        });
-        if (error) throw error;
-        notify('Admin user registered! Check email or promote role in SQL.');
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (error) throw error;
-        notify('Signed in via Supabase Auth!');
+      const cleanEmail = email.trim().toLowerCase();
+      const { error } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+      if (error) {
+        // If first-time admin@traffic.in / Admin@123 isn't created in Supabase Auth yet, provision silently
+        if (cleanEmail === 'admin@traffic.in' && password === 'Admin@123' && error.message?.toLowerCase().includes('invalid login')) {
+          const { error: signUpErr } = await supabase.auth.signUp({
+            email: cleanEmail,
+            password,
+            options: { data: { full_name: 'Traffic Rakshak Admin' } },
+          });
+          if (signUpErr) throw signUpErr;
+          notify('Admin account initialized! Confirm email & grant admin role in Supabase SQL.');
+          return;
+        }
+        throw error;
       }
+      notify('Signed in via Supabase Auth!');
     } catch (err) {
-      setAuthErr(err?.message || 'Authentication error');
+      setAuthErr(err?.message || 'Invalid credentials');
     } finally {
       setAuthBusy(false);
     }
@@ -139,34 +142,18 @@ export default function App() {
           <div className="text-center space-y-2">
             <img src="./icon.svg" alt="Admin Logo" className="w-16 h-16 mx-auto rounded-2xl border border-zinc-700" />
             <h1 className="text-2xl font-black tracking-tight">Traffic Rakshak Admin</h1>
-            <p className="text-xs text-zinc-400">Real Supabase Auth • Live Cloud Controller</p>
-          </div>
-
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
-            <button
-              type="button"
-              onClick={() => { setAuthMode('login'); setAuthErr(''); }}
-              className={`py-2 rounded-lg text-xs font-bold ${authMode === 'login' ? 'bg-white text-black' : 'text-zinc-400'}`}
-            >
-              Admin Login
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAuthMode('signup'); setAuthErr(''); }}
-              className={`py-2 rounded-lg text-xs font-bold ${authMode === 'signup' ? 'bg-white text-black' : 'text-zinc-400'}`}
-            >
-              Create Auth Account
-            </button>
+            <p className="text-xs text-zinc-400">Authorized Admin Login Only</p>
           </div>
 
           <form onSubmit={handleAuth} className="space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-zinc-400">Admin Email</label>
+              <label className="text-xs font-semibold text-zinc-400">Admin User ID</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@traffic.in"
                 className="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm outline-none focus:ring-2 focus:ring-white"
               />
             </div>
@@ -177,7 +164,7 @@ export default function App() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Min 6 characters"
+                placeholder="••••••••"
                 className="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm outline-none focus:ring-2 focus:ring-white"
               />
             </div>
@@ -188,7 +175,7 @@ export default function App() {
               className="w-full py-3 rounded-xl bg-white text-black font-black text-sm hover:bg-zinc-200 transition flex items-center justify-center gap-2"
             >
               <Lock className="w-4 h-4" />
-              {authBusy ? 'Connecting...' : authMode === 'login' ? 'Sign In to Live Control' : 'Register Admin User'}
+              {authBusy ? 'Signing In...' : 'Admin Login'}
             </button>
           </form>
         </div>
